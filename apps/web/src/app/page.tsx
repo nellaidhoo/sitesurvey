@@ -22,7 +22,7 @@ import { OverlayPanel, type OverlayOptions } from '@/components/cad/OverlayPanel
 import { PropertiesPanel } from '@/components/cad/PropertiesPanel';
 import { DxfImportModal } from '@/components/cad/DxfImportModal';
 import { ScaleCalibrationModal } from '@/components/cad/ScaleCalibrationModal';
-import { type CadTool } from '@/components/cad/types';
+import { type CadTool, type ViewportAction } from '@/components/cad/types';
 
 function createDefaultProject(): Project {
   return {
@@ -256,6 +256,12 @@ export default function Home() {
     }
   };
 
+  const [viewportAction, setViewportAction] = useState<ViewportAction | null>(null);
+
+  const handleZoomIn = () => setViewportAction({ type: 'zoomIn', timestamp: Date.now() });
+  const handleZoomOut = () => setViewportAction({ type: 'zoomOut', timestamp: Date.now() });
+  const handleZoomExtents = () => setViewportAction({ type: 'zoomExtents', timestamp: Date.now() });
+
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 select-none">
       <ProjectHeader
@@ -274,9 +280,9 @@ export default function Home() {
         <ToolBar
           activeTool={activeTool}
           onSelectTool={setActiveTool}
-          onZoomIn={() => {}}
-          onZoomOut={() => {}}
-          onZoomExtents={() => {}}
+          onZoomIn={handleZoomIn}
+          onZoomOut={handleZoomOut}
+          onZoomExtents={handleZoomExtents}
         />
 
         {/* Viewport Canvas */}
@@ -289,6 +295,7 @@ export default function Home() {
           displayUnit={displayUnit}
           extents={extents}
           selectedEntityId={selectedEntity?.id}
+          viewportAction={viewportAction}
           onSelectEntity={setSelectedEntity}
           onCalibrationPointsReady={handleCalibrationPointsReady}
         />

@@ -25,3 +25,8 @@ export interface CalibrationState {
   p2?: Vec2;
   measuredMetres?: number;
 }
+
+export interface ViewportAction {
+  type: 'zoomIn' | 'zoomOut' | 'zoomExtents';
+  timestamp: number;
+}

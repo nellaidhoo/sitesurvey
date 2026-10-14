@@ -49,6 +49,70 @@ describe('Scale and Fixture Verification', () => {
     expect(solidWarning?.message).toContain('Unsupported entity type "3DSOLID"');
   });
 
+  it('imports old-style POLYLINE with VERTEX...SEQEND (island contour)', async () => {
+    const polylineDxf = `  0
+SECTION
+  2
+HEADER
+  9
+$INSUNITS
+ 70
+     6
+  0
+ENDSEC
+  0
+SECTION
+  2
+ENTITIES
+  0
+POLYLINE
+  8
+ISLAND_SHORELINE
+ 70
+     1
+  0
+VERTEX
+ 10
+1000.0
+ 20
+1000.0
+  0
+VERTEX
+ 10
+4000.0
+ 20
+2000.0
+  0
+VERTEX
+ 10
+3000.0
+ 20
+5000.0
+  0
+VERTEX
+ 10
+500.0
+ 20
+3000.0
+  0
+SEQEND
+  0
+ENDSEC
+  0
+EOF`;
+
+    const result = await adapter.import(polylineDxf, { filename: 'island.dxf' });
+    expect(result.entities.length).toBe(1);
+    const ent = result.entities[0]!;
+    expect(ent.type).toBe('POLYLINE');
+    if (ent.geometry.type === 'POLYLINE') {
+      expect(ent.geometry.points.length).toBe(4);
+      expect(ent.geometry.closed).toBe(true);
+      expect(boundingBoxWidth(result.extents)).toBeCloseTo(3500.0, 3);
+      expect(boundingBoxHeight(result.extents)).toBeCloseTo(4000.0, 3);
+    }
+  });
+
   it('supports known-distance scale calibration', async () => {
     const filePath = path.join(fixturesDir, 'simple-10m-line.dxf');
     const content = fs.readFileSync(filePath, 'utf-8');

@@ -8,8 +8,6 @@ import {
   type LengthUnit,
   type BoundingBox2D,
   formatLength,
-  fromMetres,
-  TOLERANCES,
 } from '@siteplan/domain';
 import {
   worldToScreen,
@@ -18,8 +16,9 @@ import {
   type Camera2D,
   type ViewportSize,
 } from '@siteplan/geometry';
-import { type CadTool, type MeasurementItem } from './types';
+import { type CadTool, type MeasurementItem, type ViewportAction } from './types';
 import { type OverlayOptions } from './OverlayPanel';
+import { Maximize2 } from 'lucide-react';
 
 interface CadViewportProps {
   entities: SourceEntity[];
@@ -30,6 +29,7 @@ interface CadViewportProps {
   displayUnit: LengthUnit;
   extents?: BoundingBox2D;
   selectedEntityId?: string | null;
+  viewportAction?: ViewportAction | null;
   onSelectEntity?: (entity: SourceEntity | null) => void;
   onCalibrationPointsReady?: (p1: Vec2, p2: Vec2, measuredMetres: number) => void;
 }
@@ -43,6 +43,7 @@ export const CadViewport: React.FC<CadViewportProps> = ({
   displayUnit,
   extents,
   selectedEntityId,
+  viewportAction,
   onSelectEntity,
   onCalibrationPointsReady,
 }) => {
@@ -50,7 +51,7 @@ export const CadViewport: React.FC<CadViewportProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Camera state (metres, zoom = pixels / metre)
-  const [camera, setCamera] = useState<Camera2D>({ x: 5, y: 5, zoom: 40 });
+  const [camera, setCamera] = useState<Camera2D>({ x: 0, y: 0, zoom: 10 });
   const [cursorWorld, setCursorWorld] = useState<Vec2>({ x: 0, y: 0 });
 
   // Interactive interaction states
@@ -63,36 +64,59 @@ export const CadViewport: React.FC<CadViewportProps> = ({
   const [measurements, setMeasurements] = useState<MeasurementItem[]>([]);
   const [hoveredSnapPoint, setHoveredSnapPoint] = useState<Vec2 | null>(null);
 
-  // Fit view to extents when loaded
+  // Fit view to extents - fully scalable from 1mm to 1000km without arbitrary clamps!
   const fitToExtents = useCallback(
     (targetExtents?: BoundingBox2D) => {
       const box = targetExtents ?? extents;
       if (!box || !containerRef.current) return;
 
       const rect = containerRef.current.getBoundingClientRect();
-      const w = Math.max(0.1, box.max.x - box.min.x);
-      const h = Math.max(0.1, box.max.y - box.min.y);
+      const w = Math.max(0.0001, box.max.x - box.min.x);
+      const h = Math.max(0.0001, box.max.y - box.min.y);
 
-      const padding = 60;
-      const zoomX = (rect.width - padding * 2) / w;
-      const zoomY = (rect.height - padding * 2) / h;
-      const fitZoom = Math.min(zoomX, zoomY, 200);
+      const padding = 50;
+      const availWidth = Math.max(100, rect.width - padding * 2);
+      const availHeight = Math.max(100, rect.height - padding * 2);
+
+      const zoomX = availWidth / w;
+      const zoomY = availHeight / h;
+      const fitZoom = Math.min(zoomX, zoomY);
 
       setCamera({
         x: (box.min.x + box.max.x) / 2,
         y: (box.min.y + box.max.y) / 2,
-        zoom: Math.max(5, fitZoom),
+        // Uncapped zoom: allow fitting from 1000 km down to sub-millimetre
+        zoom: Math.max(1e-7, Math.min(1e6, fitZoom)),
       });
     },
     [extents]
   );
 
-  // Initial fit when extents change
+  // Trigger fitToExtents when extents change
   useEffect(() => {
-    if (extents && extents.max.x > extents.min.x) {
+    if (extents && (extents.max.x !== extents.min.x || extents.max.y !== extents.min.y)) {
       fitToExtents(extents);
     }
   }, [extents, fitToExtents]);
+
+  // Handle external toolbar viewport actions (zoomIn, zoomOut, zoomExtents)
+  useEffect(() => {
+    if (!viewportAction) return;
+
+    if (viewportAction.type === 'zoomExtents') {
+      fitToExtents();
+    } else if (viewportAction.type === 'zoomIn') {
+      setCamera((prev) => ({
+        ...prev,
+        zoom: Math.min(1e6, prev.zoom * 1.3),
+      }));
+    } else if (viewportAction.type === 'zoomOut') {
+      setCamera((prev) => ({
+        ...prev,
+        zoom: Math.max(1e-7, prev.zoom * 0.77),
+      }));
+    }
+  }, [viewportAction, fitToExtents]);
 
   // Keyboard shortcut listeners
   useEffect(() => {
@@ -102,6 +126,12 @@ export const CadViewport: React.FC<CadViewportProps> = ({
       } else if (e.key === 'Escape') {
         setActivePoints([]);
         setHoveredSnapPoint(null);
+      } else if (e.key === 'z' || e.key === 'Z') {
+        fitToExtents();
+      } else if (e.key === '+' || e.key === '=') {
+        setCamera((prev) => ({ ...prev, zoom: Math.min(1e6, prev.zoom * 1.3) }));
+      } else if (e.key === '-' || e.key === '_') {
+        setCamera((prev) => ({ ...prev, zoom: Math.max(1e-7, prev.zoom * 0.77) }));
       }
     };
     const handleKeyUp = (e: KeyboardEvent) => {
@@ -115,12 +145,11 @@ export const CadViewport: React.FC<CadViewportProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, []);
+  }, [fitToExtents]);
 
   // Snapping: Find closest vertex within snap radius in physical space
   const findSnapPoint = useCallback(
     (worldPt: Vec2, currentZoom: number): Vec2 | null => {
-      // 15 screen pixels in world metres
       const snapRadiusMetres = 15 / currentZoom;
       let closestPt: Vec2 | null = null;
       let minD = snapRadiusMetres;
@@ -155,7 +184,7 @@ export const CadViewport: React.FC<CadViewportProps> = ({
     [entities, hiddenLayerIds]
   );
 
-  // Mouse Wheel Zoom centered at cursor
+  // Mouse Wheel Zoom centered at cursor - uncapped zoom out!
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const canvas = canvasRef.current;
@@ -172,7 +201,8 @@ export const CadViewport: React.FC<CadViewportProps> = ({
     const worldBefore = screenToWorld(mouseScreen, camera, viewport);
 
     const zoomFactor = e.deltaY < 0 ? 1.15 : 0.85;
-    const newZoom = Math.max(0.5, Math.min(2000, camera.zoom * zoomFactor));
+    // Allow zooming out from 1e-7 px/m (entire continents) to 1e6 px/m (sub-millimetre)
+    const newZoom = Math.max(1e-7, Math.min(1e6, camera.zoom * zoomFactor));
 
     // Shift camera so worldBefore remains under cursor
     const cx = viewport.width / 2;
@@ -212,10 +242,8 @@ export const CadViewport: React.FC<CadViewportProps> = ({
 
     lastMousePos.current = mouseScreen;
 
-    // World coordinate at cursor
     const rawWorld = screenToWorld(mouseScreen, camera, viewport);
 
-    // Vertex snap calculation if measuring or calibrating
     if (activeTool === 'measure' || activeTool === 'calibrate') {
       const snap = findSnapPoint(rawWorld, camera.zoom);
       setHoveredSnapPoint(snap);
@@ -239,9 +267,8 @@ export const CadViewport: React.FC<CadViewportProps> = ({
       const targetPoint = hoveredSnapPoint || cursorWorld;
 
       if (activeTool === 'select') {
-        // Selection: find entity closest to click
         let selected: SourceEntity | null = null;
-        let minD = 10 / camera.zoom;
+        let minD = 12 / camera.zoom;
         for (const ent of entities) {
           if (hiddenLayerIds.has(ent.layer)) continue;
           if (ent.geometry.type === 'LINE') {
@@ -306,7 +333,7 @@ export const CadViewport: React.FC<CadViewportProps> = ({
 
     const viewport: ViewportSize = { width, height };
 
-    // 1. Clear background (Slate 900)
+    // 1. Background
     ctx.fillStyle = '#0F172A';
     ctx.fillRect(0, 0, width, height);
 
@@ -318,21 +345,18 @@ export const CadViewport: React.FC<CadViewportProps> = ({
     // 3. Origin axes (Red East +X, Green North +Y)
     const originScreen = worldToScreen({ x: 0, y: 0 }, camera, viewport);
     ctx.lineWidth = 1.5;
-    // X Axis (Red)
     ctx.strokeStyle = '#EF4444';
     ctx.beginPath();
     ctx.moveTo(originScreen.x, originScreen.y);
     ctx.lineTo(originScreen.x + 40, originScreen.y);
     ctx.stroke();
 
-    // Y Axis (Green)
     ctx.strokeStyle = '#22C55E';
     ctx.beginPath();
     ctx.moveTo(originScreen.x, originScreen.y);
     ctx.lineTo(originScreen.x, originScreen.y - 40);
     ctx.stroke();
 
-    // Axis labels
     ctx.font = '10px monospace';
     ctx.fillStyle = '#EF4444';
     ctx.fillText('+X (E)', originScreen.x + 45, originScreen.y + 4);
@@ -345,9 +369,20 @@ export const CadViewport: React.FC<CadViewportProps> = ({
         if (hiddenLayerIds.has(ent.layer)) continue;
 
         const isSelected = selectedEntityId === ent.id;
-        ctx.strokeStyle = isSelected ? '#38BDF8' : ent.color || '#CBD5E1';
+        let color = ent.color || '#CBD5E1';
+        // Ensure color is never invisible on dark background
+        if (
+          color.toLowerCase() === '#000000' ||
+          color.toLowerCase() === '#000' ||
+          color.toLowerCase() === '#0f172a'
+        ) {
+          color = '#E2E8F0';
+        }
+
+        ctx.strokeStyle = isSelected ? '#38BDF8' : color;
         ctx.fillStyle = ctx.strokeStyle;
-        ctx.lineWidth = isSelected ? 2.5 : 1.2;
+        // Ensure lines always have a visible screen thickness regardless of zoom out
+        ctx.lineWidth = Math.max(1.2, isSelected ? 2.5 : 1.2);
 
         const g = ent.geometry;
         if (g.type === 'LINE') {
@@ -371,15 +406,14 @@ export const CadViewport: React.FC<CadViewportProps> = ({
           }
         } else if (g.type === 'CIRCLE') {
           const centerScreen = worldToScreen(g.center, camera, viewport);
-          const radiusScreen = g.radius * camera.zoom;
+          const radiusScreen = Math.max(1, g.radius * camera.zoom);
           ctx.beginPath();
           ctx.arc(centerScreen.x, centerScreen.y, radiusScreen, 0, Math.PI * 2);
           ctx.stroke();
         } else if (g.type === 'ARC') {
           const centerScreen = worldToScreen(g.center, camera, viewport);
-          const radiusScreen = g.radius * camera.zoom;
+          const radiusScreen = Math.max(1, g.radius * camera.zoom);
           ctx.beginPath();
-          // Adjust for canvas Y-down
           ctx.arc(
             centerScreen.x,
             centerScreen.y,
@@ -390,8 +424,23 @@ export const CadViewport: React.FC<CadViewportProps> = ({
           ctx.stroke();
         } else if (g.type === 'TEXT') {
           const pos = worldToScreen(g.position, camera, viewport);
-          ctx.font = `${Math.max(10, (g.height || 0.3) * camera.zoom)}px sans-serif`;
+          const fontSize = Math.max(9, Math.min(48, (g.height || 0.3) * camera.zoom));
+          ctx.font = `${fontSize}px sans-serif`;
           ctx.fillText(g.text, pos.x, pos.y);
+        } else if (g.type === 'INSERT') {
+          const pos = worldToScreen(g.position, camera, viewport);
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, 4, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.moveTo(pos.x - 6, pos.y);
+          ctx.lineTo(pos.x + 6, pos.y);
+          ctx.moveTo(pos.x, pos.y - 6);
+          ctx.lineTo(pos.x, pos.y + 6);
+          ctx.stroke();
+          if (g.blockName) {
+            ctx.font = '10px monospace';
+            ctx.fillText(g.blockName, pos.x + 8, pos.y - 4);
+          }
         }
       }
     }
@@ -414,12 +463,12 @@ export const CadViewport: React.FC<CadViewportProps> = ({
     // 6. Snap Box indicator
     if (hoveredSnapPoint) {
       const snapScreen = worldToScreen(hoveredSnapPoint, camera, viewport);
-      ctx.strokeStyle = '#22D3EE'; // Cyan 400
+      ctx.strokeStyle = '#22D3EE';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(snapScreen.x - 5, snapScreen.y - 5, 10, 10);
     }
 
-    // 7. Dynamic Scale Bar (Bottom Left)
+    // 7. Dynamic Scale Bar (always valid at any zoom magnitude)
     renderScaleBar(ctx, camera.zoom, viewport, displayUnit);
 
     ctx.restore();
@@ -436,6 +485,9 @@ export const CadViewport: React.FC<CadViewportProps> = ({
     displayUnit,
   ]);
 
+  const extentsWidth = extents ? Math.max(0, extents.max.x - extents.min.x) : 0;
+  const extentsHeight = extents ? Math.max(0, extents.max.y - extents.min.y) : 0;
+
   return (
     <div
       ref={containerRef}
@@ -450,6 +502,27 @@ export const CadViewport: React.FC<CadViewportProps> = ({
         className="w-full h-full block"
       />
 
+      {/* Extents Quick-Fit Badge when drawing is loaded */}
+      {extents && entities.length > 0 && (
+        <div className="absolute top-4 left-20 z-10 bg-slate-900/90 border border-slate-800 px-3 py-1.5 rounded-lg shadow-lg text-xs backdrop-blur flex items-center gap-3">
+          <div className="text-slate-300">
+            <span className="text-slate-400 mr-1.5">Drawing Size:</span>
+            <span className="font-mono text-white font-medium">
+              {formatLength(extentsWidth, displayUnit, 2)} × {formatLength(extentsHeight, displayUnit, 2)}
+            </span>
+            <span className="text-slate-500 ml-2">({entities.length} items)</span>
+          </div>
+          <button
+            onClick={() => fitToExtents()}
+            className="flex items-center gap-1 px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium transition text-[11px]"
+            title="Fit Drawing to Viewport (Z)"
+          >
+            <Maximize2 className="w-3 h-3" />
+            <span>Fit View</span>
+          </button>
+        </div>
+      )}
+
       {/* Coordinate HUD (Bottom Right) */}
       <div className="absolute bottom-3 right-3 z-10 bg-slate-900/90 border border-slate-800 px-3 py-1.5 rounded shadow text-xs font-mono text-slate-300 flex items-center gap-3 backdrop-blur pointer-events-none">
         <div>
@@ -461,28 +534,40 @@ export const CadViewport: React.FC<CadViewportProps> = ({
           {formatLength(cursorWorld.y, displayUnit, 3)}
         </div>
         <div className="text-slate-500 border-l border-slate-800 pl-2">
-          Zoom: {(camera.zoom).toFixed(1)} px/m
+          Scale: {formatZoom(camera.zoom)}
         </div>
       </div>
     </div>
   );
 };
 
-// Helper: Render Adaptive Grid
+function formatZoom(zoom: number): string {
+  if (zoom >= 1) {
+    return `${zoom.toFixed(1)} px/m`;
+  }
+  const mPerPx = 1 / zoom;
+  if (mPerPx >= 1000) {
+    return `1 px = ${(mPerPx / 1000).toFixed(1)} km`;
+  }
+  return `1 px = ${mPerPx.toFixed(1)} m`;
+}
+
+// Helper: Render Adaptive Grid at any scale
 function renderAdaptiveGrid(
   ctx: CanvasRenderingContext2D,
   camera: Camera2D,
   viewport: ViewportSize
 ) {
-  // Desired grid line spacing between 40px and 120px
   const targetPx = 80;
   const rawWorldStep = targetPx / camera.zoom;
 
-  // Nice intervals: 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 50, 100, 500, etc.
-  const power = Math.pow(10, Math.floor(Math.log10(rawWorldStep)));
-  let step = power;
-  if (rawWorldStep / power > 5) step = power * 5;
-  else if (rawWorldStep / power > 2) step = power * 2;
+  const power = Math.floor(Math.log10(rawWorldStep));
+  const base = Math.pow(10, power);
+  const factor = rawWorldStep / base;
+
+  let step = base;
+  if (factor >= 5) step = base * 5;
+  else if (factor >= 2) step = base * 2;
 
   const minX = camera.x - viewport.width / (2 * camera.zoom);
   const maxX = camera.x + viewport.width / (2 * camera.zoom);
@@ -492,17 +577,20 @@ function renderAdaptiveGrid(
   const startX = Math.floor(minX / step) * step;
   const startY = Math.floor(minY / step) * step;
 
-  ctx.strokeStyle = '#1E293B'; // Grid Slate 800
+  ctx.strokeStyle = '#1E293B';
   ctx.lineWidth = 0.8;
   ctx.beginPath();
 
-  for (let x = startX; x <= maxX; x += step) {
+  // Safeguard against infinite loops
+  let lines = 0;
+  for (let x = startX; x <= maxX && lines < 200; x += step, lines++) {
     const s = worldToScreen({ x, y: 0 }, camera, viewport);
     ctx.moveTo(s.x, 0);
     ctx.lineTo(s.x, viewport.height);
   }
 
-  for (let y = startY; y <= maxY; y += step) {
+  lines = 0;
+  for (let y = startY; y <= maxY && lines < 200; y += step, lines++) {
     const s = worldToScreen({ x: 0, y }, camera, viewport);
     ctx.moveTo(0, s.y);
     ctx.lineTo(viewport.width, s.y);
@@ -531,13 +619,11 @@ function renderDimension(
   ctx.lineWidth = 1.5;
   if (isActive) ctx.setLineDash([4, 4]);
 
-  // Main line
   ctx.beginPath();
   ctx.moveTo(s1.x, s1.y);
   ctx.lineTo(s2.x, s2.y);
   ctx.stroke();
 
-  // End ticks
   ctx.setLineDash([]);
   const dx = s2.x - s1.x;
   const dy = s2.y - s1.y;
@@ -555,7 +641,6 @@ function renderDimension(
     ctx.stroke();
   }
 
-  // Dimension Text
   const mx = (s1.x + s2.x) / 2;
   const my = (s1.y + s2.y) / 2;
   const label = formatLength(distanceMetres, displayUnit, 3);
@@ -576,27 +661,26 @@ function renderDimension(
   ctx.restore();
 }
 
-// Helper: Scale Bar
+// Helper: Scale Bar - dynamically scaled for any magnitude (1mm to 1000km)
 function renderScaleBar(
   ctx: CanvasRenderingContext2D,
   zoom: number,
   viewport: ViewportSize,
   displayUnit: LengthUnit
 ) {
-  // Desired scale bar pixel width around 100-150px
   const targetPx = 120;
   const targetMetres = targetPx / zoom;
 
-  // Nice physical lengths: 0.1, 0.5, 1, 2, 5, 10, 20, 50, 100
-  const intervals = [0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
-  let barMetres = 1;
-  for (const step of intervals) {
-    if (step * zoom <= 180) {
-      barMetres = step;
-    }
-  }
+  const power = Math.floor(Math.log10(targetMetres));
+  const base = Math.pow(10, power);
+  const factor = targetMetres / base;
 
-  const barPx = barMetres * zoom;
+  let nice = 1;
+  if (factor >= 5) nice = 5;
+  else if (factor >= 2) nice = 2;
+
+  const barMetres = nice * base;
+  const barPx = Math.max(30, Math.min(250, barMetres * zoom));
   const x = 20;
   const y = viewport.height - 24;
 
