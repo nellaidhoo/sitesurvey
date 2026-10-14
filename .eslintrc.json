@@ -1,0 +1,7 @@
+{
+  "root": true,
+  "ignorePatterns": ["dist", ".next", "node_modules", "coverage"],
+  "rules": {
+    "no-unused-vars": "off"
+  }
+}
