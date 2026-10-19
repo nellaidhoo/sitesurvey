@@ -42,12 +42,12 @@
 **Exit criteria:** editable building elements coexist with the original drawing without corrupting source data.
 
 ## Phase 3 — Configurable component catalogue
-- [ ] Define categories, versioned schemas, defaults, and validation.
-- [ ] Implement definitions and project instances.
-- [ ] Add placement, rotation, mounting height, and orientation.
-- [ ] Add symbols and a properties panel.
-- [ ] Seed APs, routers, switches, racks, cameras, and outlets.
-- [ ] Define schema migration behavior and tests.
+- [x] Define categories, versioned schemas, defaults, and validation.
+- [x] Implement definitions and project instances.
+- [x] Add placement, rotation, mounting height, and orientation.
+- [x] Add symbols and a properties panel.
+- [x] Seed APs, routers, switches, racks, cameras, and outlets.
+- [x] Define schema migration behavior and tests.
 
 **Exit criteria:** adding a device type does not require rewriting the core editor.
 
