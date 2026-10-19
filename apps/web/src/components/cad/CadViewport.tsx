@@ -7,7 +7,13 @@ import {
   type LayerInfo,
   type LengthUnit,
   type BoundingBox2D,
+  type ComponentInstance,
+  type ComponentDefinition,
+  getComponentDefinition,
   formatLength,
+  createId,
+  asId,
+  toMetres,
 } from '@siteplan/domain';
 import {
   worldToScreen,
@@ -18,7 +24,7 @@ import {
 } from '@siteplan/geometry';
 import { type CadTool, type MeasurementItem, type ViewportAction } from './types';
 import { type OverlayOptions } from './OverlayPanel';
-import { Maximize2 } from 'lucide-react';
+import { Maximize2, RotateCw } from 'lucide-react';
 
 interface CadViewportProps {
   entities: SourceEntity[];
@@ -30,6 +36,17 @@ interface CadViewportProps {
   extents?: BoundingBox2D;
   selectedEntityId?: string | null;
   viewportAction?: ViewportAction | null;
+
+  // Components support
+  components?: ComponentInstance[];
+  selectedComponentId?: string | null;
+  placingDefinition?: ComponentDefinition | null;
+  onSelectComponent?: (instance: ComponentInstance | null) => void;
+  onPlaceComponent?: (instance: ComponentInstance) => void;
+  onUpdateComponent?: (instance: ComponentInstance) => void;
+  onDeleteComponent?: (id: string) => void;
+  onCancelPlacing?: () => void;
+
   onSelectEntity?: (entity: SourceEntity | null) => void;
   onCalibrationPointsReady?: (p1: Vec2, p2: Vec2, measuredMetres: number) => void;
 }
@@ -44,27 +61,40 @@ export const CadViewport: React.FC<CadViewportProps> = ({
   extents,
   selectedEntityId,
   viewportAction,
+  components = [],
+  selectedComponentId = null,
+  placingDefinition = null,
+  onSelectComponent,
+  onPlaceComponent,
+  onUpdateComponent,
+  onDeleteComponent,
+  onCancelPlacing,
   onSelectEntity,
   onCalibrationPointsReady,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Camera state (metres, zoom = pixels / metre)
+  // Camera state
   const [camera, setCamera] = useState<Camera2D>({ x: 0, y: 0, zoom: 10 });
   const [cursorWorld, setCursorWorld] = useState<Vec2>({ x: 0, y: 0 });
 
-  // Interactive interaction states
+  // Mouse interaction state
   const isDragging = useRef(false);
+  const dragMode = useRef<'pan' | 'move_component' | 'rotate_component' | null>(null);
+  const draggedComponentId = useRef<string | null>(null);
   const lastMousePos = useRef<Vec2>({ x: 0, y: 0 });
   const isSpacePressed = useRef(false);
 
-  // Tool active points (for measurement / calibration)
+  // Placement orientation rotation in radians
+  const [placementRotation, setPlacementRotation] = useState<number>(0);
+
+  // Measurements & active tool points
   const [activePoints, setActivePoints] = useState<Vec2[]>([]);
   const [measurements, setMeasurements] = useState<MeasurementItem[]>([]);
   const [hoveredSnapPoint, setHoveredSnapPoint] = useState<Vec2 | null>(null);
 
-  // Fit view to extents - fully scalable from 1mm to 1000km without arbitrary clamps!
+  // Fit to extents
   const fitToExtents = useCallback(
     (targetExtents?: BoundingBox2D) => {
       const box = targetExtents ?? extents;
@@ -85,21 +115,20 @@ export const CadViewport: React.FC<CadViewportProps> = ({
       setCamera({
         x: (box.min.x + box.max.x) / 2,
         y: (box.min.y + box.max.y) / 2,
-        // Uncapped zoom: allow fitting from 1000 km down to sub-millimetre
         zoom: Math.max(1e-7, Math.min(1e6, fitZoom)),
       });
     },
     [extents]
   );
 
-  // Trigger fitToExtents when extents change
+  // Fit on extents update
   useEffect(() => {
     if (extents && (extents.max.x !== extents.min.x || extents.max.y !== extents.min.y)) {
       fitToExtents(extents);
     }
   }, [extents, fitToExtents]);
 
-  // Handle external toolbar viewport actions (zoomIn, zoomOut, zoomExtents)
+  // Viewport action triggers (toolbar buttons)
   useEffect(() => {
     if (!viewportAction) return;
 
@@ -126,26 +155,57 @@ export const CadViewport: React.FC<CadViewportProps> = ({
       } else if (e.key === 'Escape') {
         setActivePoints([]);
         setHoveredSnapPoint(null);
+        if (placingDefinition) {
+          onCancelPlacing?.();
+        }
       } else if (e.key === 'z' || e.key === 'Z') {
         fitToExtents();
       } else if (e.key === '+' || e.key === '=') {
         setCamera((prev) => ({ ...prev, zoom: Math.min(1e6, prev.zoom * 1.3) }));
       } else if (e.key === '-' || e.key === '_') {
         setCamera((prev) => ({ ...prev, zoom: Math.max(1e-7, prev.zoom * 0.77) }));
+      } else if (e.key === 'r' || e.key === 'R') {
+        // Rotate placement or selected component by 45 degrees
+        const delta = e.shiftKey ? Math.PI / 12 : Math.PI / 4; // 15 deg if shift, else 45 deg
+        if (placingDefinition) {
+          setPlacementRotation((prev) => (prev + delta) % (Math.PI * 2));
+        } else if (selectedComponentId) {
+          const comp = components.find((c) => c.id === selectedComponentId);
+          if (comp && onUpdateComponent) {
+            onUpdateComponent({
+              ...comp,
+              rotation: (comp.rotation + delta) % (Math.PI * 2),
+            });
+          }
+        }
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedComponentId && onDeleteComponent) {
+          onDeleteComponent(selectedComponentId);
+        }
       }
     };
+
     const handleKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
         isSpacePressed.current = false;
       }
     };
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [fitToExtents]);
+  }, [
+    fitToExtents,
+    placingDefinition,
+    selectedComponentId,
+    components,
+    onUpdateComponent,
+    onDeleteComponent,
+    onCancelPlacing,
+  ]);
 
   // Snapping: Find closest vertex within snap radius in physical space
   const findSnapPoint = useCallback(
@@ -184,7 +244,7 @@ export const CadViewport: React.FC<CadViewportProps> = ({
     [entities, hiddenLayerIds]
   );
 
-  // Mouse Wheel Zoom centered at cursor - uncapped zoom out!
+  // Mouse Wheel Zoom
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const canvas = canvasRef.current;
@@ -197,20 +257,44 @@ export const CadViewport: React.FC<CadViewportProps> = ({
     };
     const viewport: ViewportSize = { width: rect.width, height: rect.height };
 
-    // Point in world under cursor before zoom
     const worldBefore = screenToWorld(mouseScreen, camera, viewport);
-
     const zoomFactor = e.deltaY < 0 ? 1.15 : 0.85;
-    // Allow zooming out from 1e-7 px/m (entire continents) to 1e6 px/m (sub-millimetre)
     const newZoom = Math.max(1e-7, Math.min(1e6, camera.zoom * zoomFactor));
 
-    // Shift camera so worldBefore remains under cursor
     const cx = viewport.width / 2;
     const cy = viewport.height / 2;
     const newCamX = worldBefore.x - (mouseScreen.x - cx) / newZoom;
     const newCamY = worldBefore.y + (mouseScreen.y - cy) / newZoom;
 
     setCamera({ x: newCamX, y: newCamY, zoom: newZoom });
+  };
+
+  // Find component at screen position
+  const findComponentAt = (
+    screenPt: Vec2,
+    viewport: ViewportSize
+  ): { component: ComponentInstance; isRotationHandle: boolean } | null => {
+    for (let i = components.length - 1; i >= 0; i--) {
+      const comp = components[i]!;
+      const compScreen = worldToScreen(comp.position, camera, viewport);
+
+      // Check rotation handle (handle is 32px away in comp.rotation direction)
+      if (selectedComponentId === comp.id) {
+        const handleScreen: Vec2 = {
+          x: compScreen.x + Math.cos(comp.rotation) * 32,
+          y: compScreen.y - Math.sin(comp.rotation) * 32,
+        };
+        if (Math.hypot(screenPt.x - handleScreen.x, screenPt.y - handleScreen.y) <= 10) {
+          return { component: comp, isRotationHandle: true };
+        }
+      }
+
+      // Check component body radius (16px)
+      if (Math.hypot(screenPt.x - compScreen.x, screenPt.y - compScreen.y) <= 18) {
+        return { component: comp, isRotationHandle: false };
+      }
+    }
+    return null;
   };
 
   // Mouse Move
@@ -226,10 +310,7 @@ export const CadViewport: React.FC<CadViewportProps> = ({
     const viewport: ViewportSize = { width: rect.width, height: rect.height };
 
     // Pan handling
-    if (
-      isDragging.current &&
-      (activeTool === 'pan' || isSpacePressed.current || e.buttons === 4)
-    ) {
+    if (isDragging.current && dragMode.current === 'pan') {
       const dx = mouseScreen.x - lastMousePos.current.x;
       const dy = mouseScreen.y - lastMousePos.current.y;
 
@@ -238,6 +319,37 @@ export const CadViewport: React.FC<CadViewportProps> = ({
         x: prev.x - dx / prev.zoom,
         y: prev.y + dy / prev.zoom,
       }));
+    } else if (
+      isDragging.current &&
+      dragMode.current === 'move_component' &&
+      draggedComponentId.current
+    ) {
+      // Dragging component position
+      const worldPos = screenToWorld(mouseScreen, camera, viewport);
+      const comp = components.find((c) => c.id === draggedComponentId.current);
+      if (comp && onUpdateComponent) {
+        onUpdateComponent({
+          ...comp,
+          position: worldPos,
+        });
+      }
+    } else if (
+      isDragging.current &&
+      dragMode.current === 'rotate_component' &&
+      draggedComponentId.current
+    ) {
+      // Rotating component with handle
+      const comp = components.find((c) => c.id === draggedComponentId.current);
+      if (comp && onUpdateComponent) {
+        const compScreen = worldToScreen(comp.position, camera, viewport);
+        const dx = mouseScreen.x - compScreen.x;
+        const dy = -(mouseScreen.y - compScreen.y); // invert Y
+        const angle = (Math.atan2(dy, dx) + Math.PI * 2) % (Math.PI * 2);
+        onUpdateComponent({
+          ...comp,
+          rotation: angle,
+        });
+      }
     }
 
     lastMousePos.current = mouseScreen;
@@ -256,14 +368,65 @@ export const CadViewport: React.FC<CadViewportProps> = ({
 
   // Mouse Down
   const handleMouseDown = (e: React.MouseEvent) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const mouseScreen: Vec2 = {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    };
+    const viewport: ViewportSize = { width: rect.width, height: rect.height };
+
+    // Pan with middle button, space+click, or pan tool
     if (e.button === 1 || activeTool === 'pan' || isSpacePressed.current) {
       isDragging.current = true;
-      const rect = canvasRef.current!.getBoundingClientRect();
-      lastMousePos.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      dragMode.current = 'pan';
+      lastMousePos.current = mouseScreen;
+      return;
+    }
+
+    // Right-click cancels placement
+    if (e.button === 2) {
+      if (placingDefinition) {
+        onCancelPlacing?.();
+      }
       return;
     }
 
     if (e.button === 0) {
+      // If currently placing a component
+      if (placingDefinition) {
+        const targetWorld = hoveredSnapPoint || cursorWorld;
+        const newInstance: ComponentInstance = {
+          id: asId(createId('cmp')),
+          definitionId: placingDefinition.id,
+          floorId: asId('flr_default'),
+          position: targetWorld,
+          elevation: placingDefinition.defaultMountingHeight,
+          rotation: placementRotation,
+          label: `${placingDefinition.model.split(' ')[0]}-${components.length + 1}`,
+          status: 'planned',
+        };
+        onPlaceComponent?.(newInstance);
+        return;
+      }
+
+      // Check if clicked on a component or its rotation handle
+      const hit = findComponentAt(mouseScreen, viewport);
+      if (hit) {
+        onSelectComponent?.(hit.component);
+        isDragging.current = true;
+        draggedComponentId.current = hit.component.id;
+        dragMode.current = hit.isRotationHandle ? 'rotate_component' : 'move_component';
+        return;
+      }
+
+      // Deselect component if clicked empty area
+      if (selectedComponentId) {
+        onSelectComponent?.(null);
+      }
+
       const targetPoint = hoveredSnapPoint || cursorWorld;
 
       if (activeTool === 'select') {
@@ -309,6 +472,8 @@ export const CadViewport: React.FC<CadViewportProps> = ({
 
   const handleMouseUp = () => {
     isDragging.current = false;
+    dragMode.current = null;
+    draggedComponentId.current = null;
   };
 
   // Canvas Render Loop
@@ -370,7 +535,6 @@ export const CadViewport: React.FC<CadViewportProps> = ({
 
         const isSelected = selectedEntityId === ent.id;
         let color = ent.color || '#CBD5E1';
-        // Ensure color is never invisible on dark background
         if (
           color.toLowerCase() === '#000000' ||
           color.toLowerCase() === '#000' ||
@@ -381,7 +545,6 @@ export const CadViewport: React.FC<CadViewportProps> = ({
 
         ctx.strokeStyle = isSelected ? '#38BDF8' : color;
         ctx.fillStyle = ctx.strokeStyle;
-        // Ensure lines always have a visible screen thickness regardless of zoom out
         ctx.lineWidth = Math.max(1.2, isSelected ? 2.5 : 1.2);
 
         const g = ent.geometry;
@@ -445,7 +608,33 @@ export const CadViewport: React.FC<CadViewportProps> = ({
       }
     }
 
-    // 5. Measurements & Active tool lines
+    // 5. Render Placed Components
+    for (const comp of components) {
+      const isSelected = selectedComponentId === comp.id;
+      const def = getComponentDefinition(comp.definitionId);
+      renderComponentSymbol(ctx, comp, def, isSelected, camera, viewport);
+    }
+
+    // 6. Render Placement Ghost (cursor preview when adding component)
+    if (placingDefinition) {
+      const ghostPos = hoveredSnapPoint || cursorWorld;
+      const ghostInstance: ComponentInstance = {
+        id: asId('ghost'),
+        definitionId: placingDefinition.id,
+        floorId: asId('flr'),
+        position: ghostPos,
+        elevation: placingDefinition.defaultMountingHeight,
+        rotation: placementRotation,
+        label: placingDefinition.model,
+        status: 'planned',
+      };
+      ctx.save();
+      ctx.globalAlpha = 0.75;
+      renderComponentSymbol(ctx, ghostInstance, placingDefinition, true, camera, viewport, true);
+      ctx.restore();
+    }
+
+    // 7. Measurements & Active tool lines
     if (overlays.showMeasurements) {
       for (const m of measurements) {
         renderDimension(ctx, m.p1, m.p2, m.distanceMetres, camera, viewport, displayUnit);
@@ -460,7 +649,7 @@ export const CadViewport: React.FC<CadViewportProps> = ({
       renderDimension(ctx, p1, p2, d, camera, viewport, displayUnit, true);
     }
 
-    // 6. Snap Box indicator
+    // 8. Snap Box indicator
     if (hoveredSnapPoint) {
       const snapScreen = worldToScreen(hoveredSnapPoint, camera, viewport);
       ctx.strokeStyle = '#22D3EE';
@@ -468,7 +657,7 @@ export const CadViewport: React.FC<CadViewportProps> = ({
       ctx.strokeRect(snapScreen.x - 5, snapScreen.y - 5, 10, 10);
     }
 
-    // 7. Dynamic Scale Bar (always valid at any zoom magnitude)
+    // 9. Dynamic Scale Bar
     renderScaleBar(ctx, camera.zoom, viewport, displayUnit);
 
     ctx.restore();
@@ -478,6 +667,10 @@ export const CadViewport: React.FC<CadViewportProps> = ({
     hiddenLayerIds,
     overlays,
     selectedEntityId,
+    components,
+    selectedComponentId,
+    placingDefinition,
+    placementRotation,
     measurements,
     activePoints,
     hoveredSnapPoint,
@@ -491,7 +684,10 @@ export const CadViewport: React.FC<CadViewportProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative flex-1 h-full w-full bg-slate-900 overflow-hidden cursor-crosshair select-none"
+      className={`relative flex-1 h-full w-full bg-slate-900 overflow-hidden select-none ${
+        placingDefinition ? 'cursor-crosshair' : 'cursor-default'
+      }`}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <canvas
         ref={canvasRef}
@@ -502,15 +698,32 @@ export const CadViewport: React.FC<CadViewportProps> = ({
         className="w-full h-full block"
       />
 
-      {/* Extents Quick-Fit Badge when drawing is loaded */}
-      {extents && entities.length > 0 && (
+      {/* Placing Component Banner */}
+      {placingDefinition && (
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 bg-blue-600/90 border border-blue-400 text-white px-4 py-2 rounded-xl shadow-2xl backdrop-blur flex items-center gap-4 text-xs animate-in fade-in slide-in-from-top duration-200">
+          <div>
+            <span className="font-semibold mr-1.5">Placing:</span>
+            <span>{placingDefinition.manufacturer} {placingDefinition.model}</span>
+          </div>
+          <div className="flex items-center gap-1.5 text-blue-200 text-[11px] border-l border-blue-400/50 pl-3">
+            <span>Press <kbd className="px-1.5 py-0.5 rounded bg-blue-800 font-mono text-[10px]">R</kbd> to rotate</span>
+            <span>•</span>
+            <span>Click to place</span>
+            <span>•</span>
+            <span><kbd className="px-1.5 py-0.5 rounded bg-blue-800 font-mono text-[10px]">Esc</kbd> to cancel</span>
+          </div>
+        </div>
+      )}
+
+      {/* Extents Quick-Fit Badge */}
+      {extents && entities.length > 0 && !placingDefinition && (
         <div className="absolute top-4 left-20 z-10 bg-slate-900/90 border border-slate-800 px-3 py-1.5 rounded-lg shadow-lg text-xs backdrop-blur flex items-center gap-3">
           <div className="text-slate-300">
             <span className="text-slate-400 mr-1.5">Drawing Size:</span>
             <span className="font-mono text-white font-medium">
               {formatLength(extentsWidth, displayUnit, 2)} × {formatLength(extentsHeight, displayUnit, 2)}
             </span>
-            <span className="text-slate-500 ml-2">({entities.length} items)</span>
+            <span className="text-slate-500 ml-2">({entities.length} items, {components.length} components)</span>
           </div>
           <button
             onClick={() => fitToExtents()}
@@ -541,6 +754,216 @@ export const CadViewport: React.FC<CadViewportProps> = ({
   );
 };
 
+// Helper: Render Vector Component Symbol & Visual Footprint / Coverage
+function renderComponentSymbol(
+  ctx: CanvasRenderingContext2D,
+  instance: ComponentInstance,
+  def: ComponentDefinition | undefined,
+  isSelected: boolean,
+  camera: Camera2D,
+  viewport: ViewportSize,
+  isGhost: boolean = false
+) {
+  const pos = worldToScreen(instance.position, camera, viewport);
+  const rot = instance.rotation; // radians
+  const category = def?.category || 'wifi_ap';
+
+  ctx.save();
+  ctx.translate(pos.x, pos.y);
+
+  // 1. Coverage / Field of View (visual aids)
+  if (def?.spec.type === 'wifi_ap') {
+    const radiusPx = def.spec.coverageRadiusMetres * camera.zoom;
+    // Translucent Wi-Fi coverage circle
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, radiusPx, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(6, 182, 212, 0.08)'; // Cyan 500 tint
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(6, 182, 212, 0.4)';
+    ctx.stroke();
+    ctx.restore();
+  } else if (def?.spec.type === 'cctv_camera') {
+    const rangePx = def.spec.rangeMetres * camera.zoom;
+    const fovRad = (def.spec.fovHorizontalDeg * Math.PI) / 180;
+    const halfFov = fovRad / 2;
+
+    // Translucent Camera FOV Cone
+    ctx.save();
+    ctx.rotate(-rot); // screen Y is inverted
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, rangePx, -halfFov, halfFov);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.12)'; // Amber 500 tint
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.6)';
+    ctx.stroke();
+
+    // Central sightline
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(rangePx, 0);
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.3)';
+    ctx.stroke();
+    ctx.restore();
+  } else if (def?.spec.type === 'network_rack') {
+    // Exact physical rack footprint
+    const wPx = def.spec.widthMetres * camera.zoom;
+    const dPx = def.spec.depthMetres * camera.zoom;
+
+    ctx.save();
+    ctx.rotate(-rot);
+    ctx.beginPath();
+    ctx.rect(-wPx / 2, -dPx / 2, wPx, dPx);
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.15)'; // Purple
+    ctx.fill();
+    ctx.strokeStyle = '#A855F7';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Rack mounting rails
+    ctx.strokeRect(-wPx / 2 + 2, -dPx / 2 + 4, wPx - 4, dPx - 8);
+    ctx.restore();
+  }
+
+  // 2. Component Hardware Symbol
+  ctx.save();
+  ctx.rotate(-rot);
+
+  if (category === 'wifi_ap') {
+    // Wi-Fi AP Symbol (concentric radiating rings)
+    ctx.fillStyle = '#06B6D4'; // Cyan
+    ctx.strokeStyle = '#06B6D4';
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, -Math.PI * 0.75, Math.PI * 0.75);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, -Math.PI * 0.6, Math.PI * 0.6);
+    ctx.stroke();
+  } else if (category === 'cctv_camera') {
+    // CCTV Camera body symbol
+    ctx.fillStyle = '#F59E0B'; // Amber
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 1.5;
+
+    // Body rectangle
+    ctx.fillRect(-8, -5, 12, 10);
+    // Lens cone
+    ctx.beginPath();
+    ctx.moveTo(4, -5);
+    ctx.lineTo(10, -8);
+    ctx.lineTo(10, 8);
+    ctx.lineTo(4, 5);
+    ctx.closePath();
+    ctx.fill();
+  } else if (category === 'network_router') {
+    // Router chassis with antennae
+    ctx.fillStyle = '#10B981'; // Emerald
+    ctx.strokeStyle = '#10B981';
+    ctx.lineWidth = 1.5;
+
+    ctx.fillRect(-10, -7, 20, 14);
+    // Dual antennas
+    ctx.beginPath();
+    ctx.moveTo(-6, -7);
+    ctx.lineTo(-9, -13);
+    ctx.moveTo(6, -7);
+    ctx.lineTo(9, -13);
+    ctx.stroke();
+  } else if (category === 'network_switch') {
+    // Switch chassis with port rows
+    ctx.fillStyle = '#6366F1'; // Indigo
+    ctx.strokeStyle = '#6366F1';
+    ctx.lineWidth = 1.5;
+
+    ctx.fillRect(-12, -6, 24, 12);
+    ctx.fillStyle = '#FFFFFF';
+    for (let p = -8; p <= 8; p += 4) {
+      ctx.fillRect(p - 1, -2, 2, 4);
+    }
+  } else if (category === 'network_rack') {
+    // Center icon for rack
+    ctx.fillStyle = '#A855F7';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Outlet / Generic
+    ctx.fillStyle = '#EC4899'; // Pink
+    ctx.strokeStyle = '#EC4899';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.moveTo(-4, 0);
+    ctx.lineTo(4, 0);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  // 3. Selection Rings & Rotation Handle
+  if (isSelected && !isGhost) {
+    // Bounding selection circle
+    ctx.strokeStyle = '#38BDF8'; // Sky blue
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 20, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Rotation Handle (32px along orientation)
+    const handleX = Math.cos(rot) * 32;
+    const handleY = -Math.sin(rot) * 32;
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(handleX, handleY);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
+    ctx.stroke();
+
+    ctx.fillStyle = '#38BDF8';
+    ctx.beginPath();
+    ctx.arc(handleX, handleY, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4. Label Pill Tag
+  if (!isGhost) {
+    const label = instance.label;
+    ctx.font = 'bold 10px monospace';
+    const textWidth = ctx.measureText(label).width;
+    const pillY = 18;
+
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(-textWidth / 2 - 3, pillY - 7, textWidth + 6, 14);
+    ctx.strokeStyle = isSelected ? '#38BDF8' : '#334155';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-textWidth / 2 - 3, pillY - 7, textWidth + 6, 14);
+
+    ctx.fillStyle = isSelected ? '#38BDF8' : '#F8FAFC';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 0, pillY);
+  }
+
+  ctx.restore();
+}
+
 function formatZoom(zoom: number): string {
   if (zoom >= 1) {
     return `${zoom.toFixed(1)} px/m`;
@@ -552,7 +975,7 @@ function formatZoom(zoom: number): string {
   return `1 px = ${mPerPx.toFixed(1)} m`;
 }
 
-// Helper: Render Adaptive Grid at any scale
+// Helper: Render Adaptive Grid
 function renderAdaptiveGrid(
   ctx: CanvasRenderingContext2D,
   camera: Camera2D,
@@ -581,7 +1004,6 @@ function renderAdaptiveGrid(
   ctx.lineWidth = 0.8;
   ctx.beginPath();
 
-  // Safeguard against infinite loops
   let lines = 0;
   for (let x = startX; x <= maxX && lines < 200; x += step, lines++) {
     const s = worldToScreen({ x, y: 0 }, camera, viewport);
@@ -661,7 +1083,7 @@ function renderDimension(
   ctx.restore();
 }
 
-// Helper: Scale Bar - dynamically scaled for any magnitude (1mm to 1000km)
+// Helper: Dynamic Scale Bar
 function renderScaleBar(
   ctx: CanvasRenderingContext2D,
   zoom: number,

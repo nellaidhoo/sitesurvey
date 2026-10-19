@@ -9,6 +9,7 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize2,
+  Cpu,
 } from 'lucide-react';
 import { type CadTool } from './types';
 
@@ -18,6 +19,9 @@ interface ToolBarProps {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onZoomExtents: () => void;
+  onOpenComponentPalette: () => void;
+  isComponentPaletteOpen: boolean;
+  placedComponentCount?: number;
 }
 
 export const ToolBar: React.FC<ToolBarProps> = ({
@@ -26,6 +30,9 @@ export const ToolBar: React.FC<ToolBarProps> = ({
   onZoomIn,
   onZoomOut,
   onZoomExtents,
+  onOpenComponentPalette,
+  isComponentPaletteOpen,
+  placedComponentCount = 0,
 }) => {
   return (
     <div className="absolute top-4 left-4 z-20 flex flex-col gap-1 bg-slate-900/95 border border-slate-800 p-1 rounded-lg shadow-xl backdrop-blur">
@@ -75,6 +82,26 @@ export const ToolBar: React.FC<ToolBarProps> = ({
         title="Scale Calibration (Click 2 known points)"
       >
         <Scale className="w-4 h-4" />
+      </button>
+
+      <div className="h-px bg-slate-800 my-1" />
+
+      {/* Component Library Trigger */}
+      <button
+        onClick={onOpenComponentPalette}
+        className={`relative p-2 rounded flex items-center justify-center transition ${
+          isComponentPaletteOpen
+            ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-500/20'
+            : 'text-cyan-400 hover:text-white hover:bg-slate-800'
+        }`}
+        title="Place Components (C) — Wi-Fi APs, Cameras, Routers"
+      >
+        <Cpu className="w-4 h-4" />
+        {placedComponentCount > 0 && (
+          <span className="absolute -top-1 -right-1 bg-blue-500 text-white font-mono text-[9px] rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center font-bold">
+            {placedComponentCount}
+          </span>
+        )}
       </button>
 
       <div className="h-px bg-slate-800 my-1" />

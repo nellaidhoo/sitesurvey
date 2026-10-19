@@ -9,6 +9,8 @@ import {
   type CadImportResult,
   type Vec2,
   type BoundingBox2D,
+  type ComponentInstance,
+  type ComponentDefinition,
   createId,
   asId,
   toMetres,
@@ -20,6 +22,8 @@ import { CadViewport } from '@/components/cad/CadViewport';
 import { LayerPanel } from '@/components/cad/LayerPanel';
 import { OverlayPanel, type OverlayOptions } from '@/components/cad/OverlayPanel';
 import { PropertiesPanel } from '@/components/cad/PropertiesPanel';
+import { ComponentPalette } from '@/components/cad/ComponentPalette';
+import { ComponentPropertiesPanel } from '@/components/cad/ComponentPropertiesPanel';
 import { DxfImportModal } from '@/components/cad/DxfImportModal';
 import { ScaleCalibrationModal } from '@/components/cad/ScaleCalibrationModal';
 import { type CadTool, type ViewportAction } from '@/components/cad/types';
@@ -52,6 +56,7 @@ function createDefaultProject(): Project {
                 walls: [],
                 openings: [],
                 rooms: [],
+                components: [],
               },
             ],
           },
@@ -72,6 +77,12 @@ export default function Home() {
   const [hiddenLayerIds, setHiddenLayerIds] = useState<Set<string>>(new Set());
   const [extents, setExtents] = useState<BoundingBox2D | undefined>(undefined);
   const [selectedEntity, setSelectedEntity] = useState<SourceEntity | null>(null);
+
+  // Components state (Wi-Fi APs, Cameras, Routers, Switches, Racks, Outlets)
+  const [components, setComponents] = useState<ComponentInstance[]>([]);
+  const [selectedComponent, setSelectedComponent] = useState<ComponentInstance | null>(null);
+  const [placingDefinition, setPlacingDefinition] = useState<ComponentDefinition | null>(null);
+  const [isComponentPaletteOpen, setIsComponentPaletteOpen] = useState(false);
 
   // Overlays
   const [overlays, setOverlays] = useState<OverlayOptions>({
@@ -214,9 +225,57 @@ export default function Home() {
     setActiveTool('select');
   };
 
+  // Component Actions
+  const handleStartPlacing = (def: ComponentDefinition) => {
+    setPlacingDefinition(def);
+    setSelectedComponent(null);
+  };
+
+  const handlePlaceComponent = (instance: ComponentInstance) => {
+    setComponents((prev) => [...prev, instance]);
+    setSelectedComponent(instance);
+    // Keep placing or cancel
+    setPlacingDefinition(null);
+  };
+
+  const handleUpdateComponent = (updated: ComponentInstance) => {
+    setComponents((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    setSelectedComponent(updated);
+  };
+
+  const handleDeleteComponent = (id: string) => {
+    setComponents((prev) => prev.filter((c) => c.id !== id));
+    if (selectedComponent?.id === id) {
+      setSelectedComponent(null);
+    }
+  };
+
   // Project file save
   const handleSaveProject = () => {
-    const jsonStr = serializeProject(project);
+    const floor = project.sites[0]?.buildings[0]?.floors[0];
+    const updatedFloor = {
+      ...(floor || {
+        id: asId(createId('flr')),
+        name: 'Level 1',
+        elevation: toMetres(0, 'm'),
+        height: toMetres(3.5, 'm'),
+        sourceDrawings: [],
+        walls: [],
+        openings: [],
+        rooms: [],
+      }),
+      components,
+    };
+
+    const updatedBuildings = project.sites[0]!.buildings.map((b, i) =>
+      i === 0 ? { ...b, floors: [updatedFloor] } : b
+    );
+    const updatedSites = project.sites.map((s, i) =>
+      i === 0 ? { ...s, buildings: updatedBuildings } : s
+    );
+
+    const projectToSave = { ...project, sites: updatedSites };
+    const jsonStr = serializeProject(projectToSave);
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -233,14 +292,23 @@ export default function Home() {
       const loaded = deserializeProject(text);
       setProject(loaded);
 
-      // Restore source drawings if present
+      // Restore drawings
       const firstDrawing = loaded.sites[0]?.buildings[0]?.floors[0]?.sourceDrawings[0];
       if (firstDrawing) {
         setEntities(firstDrawing.entities as SourceEntity[]);
         setLayers(firstDrawing.layers as LayerInfo[]);
         setExtents(firstDrawing.extents);
         setHiddenLayerIds(new Set());
+      } else {
+        setEntities([]);
+        setLayers([]);
+        setExtents(undefined);
       }
+
+      // Restore components
+      const loadedComponents = loaded.sites[0]?.buildings[0]?.floors[0]?.components || [];
+      setComponents([...loadedComponents]);
+      setSelectedComponent(null);
     } catch (err: any) {
       alert(`Failed to load project: ${err.message}`);
     }
@@ -253,6 +321,9 @@ export default function Home() {
       setLayers([]);
       setExtents(undefined);
       setSelectedEntity(null);
+      setComponents([]);
+      setSelectedComponent(null);
+      setPlacingDefinition(null);
     }
   };
 
@@ -283,6 +354,17 @@ export default function Home() {
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
           onZoomExtents={handleZoomExtents}
+          onOpenComponentPalette={() => setIsComponentPaletteOpen((prev) => !prev)}
+          isComponentPaletteOpen={isComponentPaletteOpen}
+          placedComponentCount={components.length}
+        />
+
+        {/* Component Catalogue Palette */}
+        <ComponentPalette
+          isOpen={isComponentPaletteOpen}
+          onClose={() => setIsComponentPaletteOpen(false)}
+          onSelectComponentForPlacement={handleStartPlacing}
+          displayUnit={displayUnit}
         />
 
         {/* Viewport Canvas */}
@@ -296,6 +378,14 @@ export default function Home() {
           extents={extents}
           selectedEntityId={selectedEntity?.id}
           viewportAction={viewportAction}
+          components={components}
+          selectedComponentId={selectedComponent?.id}
+          placingDefinition={placingDefinition}
+          onSelectComponent={setSelectedComponent}
+          onPlaceComponent={handlePlaceComponent}
+          onUpdateComponent={handleUpdateComponent}
+          onDeleteComponent={handleDeleteComponent}
+          onCancelPlacing={() => setPlacingDefinition(null)}
           onSelectEntity={setSelectedEntity}
           onCalibrationPointsReady={handleCalibrationPointsReady}
         />
@@ -314,7 +404,16 @@ export default function Home() {
             onToggleLayer={handleToggleLayer}
             onToggleAllLayers={handleToggleAllLayers}
           />
-          {selectedEntity && (
+          {selectedComponent && (
+            <ComponentPropertiesPanel
+              instance={selectedComponent}
+              displayUnit={displayUnit}
+              onUpdate={handleUpdateComponent}
+              onDelete={handleDeleteComponent}
+              onClose={() => setSelectedComponent(null)}
+            />
+          )}
+          {selectedEntity && !selectedComponent && (
             <PropertiesPanel
               selectedEntity={selectedEntity}
               displayUnit={displayUnit}

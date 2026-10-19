@@ -43,6 +43,8 @@ export interface Room {
   readonly ceilingHeight?: Metre;
 }
 
+import { type ComponentInstance } from './components.js';
+
 export interface Floor {
   readonly id: FloorId;
   readonly name: string;
@@ -52,6 +54,7 @@ export interface Floor {
   readonly walls: readonly Wall[];
   readonly openings: readonly Opening[];
   readonly rooms: readonly Room[];
+  readonly components?: readonly ComponentInstance[];
 }
 
 export interface Building {
