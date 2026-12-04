@@ -1,6 +1,6 @@
 import { type LengthUnit, type SourceEntity, type LayerInfo, type Vec2, type BoundingBox2D } from '@siteplan/domain';
 
-export type CadTool = 'select' | 'pan' | 'measure' | 'calibrate';
+export type CadTool = 'select' | 'pan' | 'measure' | 'calibrate' | 'wall';
 
 export interface ViewportState {
   camera: {

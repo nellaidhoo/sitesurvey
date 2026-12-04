@@ -415,12 +415,30 @@ export const COMPONENT_CATALOG: readonly ComponentDefinition[] = [
   },
 ];
 
-/** Lookup helper by definition ID */
-export function getComponentDefinition(id: string): ComponentDefinition | undefined {
+/** Lookup helper by definition ID (checks custom definitions first if provided) */
+export function getComponentDefinition(
+  id: string,
+  customDefinitions?: readonly ComponentDefinition[]
+): ComponentDefinition | undefined {
+  if (customDefinitions) {
+    const custom = customDefinitions.find((c) => c.id === id);
+    if (custom) return custom;
+  }
   return COMPONENT_CATALOG.find((c) => c.id === id);
 }
 
+/** Get all components combined (custom definitions + standard catalog) */
+export function getAllComponentDefinitions(
+  customDefinitions?: readonly ComponentDefinition[]
+): readonly ComponentDefinition[] {
+  return [...(customDefinitions ?? []), ...COMPONENT_CATALOG];
+}
+
 /** Filter helpers */
-export function getComponentsByCategory(category: string): ComponentDefinition[] {
-  return COMPONENT_CATALOG.filter((c) => c.category === category);
+export function getComponentsByCategory(
+  category: string,
+  customDefinitions?: readonly ComponentDefinition[]
+): ComponentDefinition[] {
+  const all = getAllComponentDefinitions(customDefinitions);
+  return all.filter((c) => c.category === category);
 }

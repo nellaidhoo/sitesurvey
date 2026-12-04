@@ -10,6 +10,7 @@ import {
   ZoomOut,
   Maximize2,
   Cpu,
+  BrickWall,
 } from 'lucide-react';
 import { type CadTool } from './types';
 
@@ -82,6 +83,18 @@ export const ToolBar: React.FC<ToolBarProps> = ({
         title="Scale Calibration (Click 2 known points)"
       >
         <Scale className="w-4 h-4" />
+      </button>
+
+      <button
+        onClick={() => onSelectTool('wall')}
+        className={`p-2 rounded flex items-center justify-center transition ${
+          activeTool === 'wall'
+            ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-500/20'
+            : 'text-slate-400 hover:text-white hover:bg-slate-800'
+        }`}
+        title="Draw Physical Walls (W) — Concrete, Drywall, Glass, Metal"
+      >
+        <BrickWall className="w-4 h-4" />
       </button>
 
       <div className="h-px bg-slate-800 my-1" />

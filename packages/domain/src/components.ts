@@ -99,6 +99,35 @@ export type ComponentSpec =
   | NetworkRackSpec
   | NetworkOutletSpec;
 
+export type SpecProvenanceOrigin = 'ai' | 'manual' | 'default';
+
+export type SpecConfidence = 'high' | 'medium' | 'low';
+
+export interface ComponentSpecSource {
+  readonly title: string;
+  readonly url: string;
+}
+
+export interface ComponentSpecFieldProvenance {
+  readonly origin: SpecProvenanceOrigin;
+  readonly confidence?: SpecConfidence;
+  readonly sourceIndices?: readonly number[];
+  readonly note?: string;
+}
+
+export interface ComponentSpecProvenance {
+  readonly provider: 'gemini';
+  readonly model: string;
+  readonly lookupQuery: string;
+  readonly lookedUpAt: string;
+  readonly promptVersion: string;
+  readonly cacheHit?: boolean;
+  readonly sources: readonly ComponentSpecSource[];
+  readonly fields: Readonly<Record<string, ComponentSpecFieldProvenance>>;
+  readonly warnings: readonly string[];
+  readonly needsManualFields: readonly string[];
+}
+
 export interface ComponentDefinition {
   readonly id: string;
   readonly category: ComponentCategory;
@@ -114,6 +143,8 @@ export interface ComponentDefinition {
   readonly power?: ComponentPower;
   readonly ports?: readonly ComponentPort[];
   readonly spec: ComponentSpec;
+  readonly isCustom?: boolean;
+  readonly specProvenance?: ComponentSpecProvenance;
 }
 
 export interface ComponentInstance {
@@ -126,4 +157,5 @@ export interface ComponentInstance {
   readonly label: string;
   readonly status: 'planned' | 'surveyed' | 'installed';
   readonly customProps?: Record<string, any>;
+  readonly customSpec?: Record<string, any>; // Instance-specific overrides (FOV, range, coverage radius, wattage, etc.)
 }

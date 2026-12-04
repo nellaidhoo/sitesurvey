@@ -1,6 +1,6 @@
 import { type LengthUnit } from './units.js';
 import { type Vec2, type BoundingBox2D } from './primitives.js';
-import { type EntityId } from './ids.js';
+import { type EntityId, type SourceDrawingId } from './ids.js';
 
 export type SourceEntityType =
   | 'LINE'
@@ -104,4 +104,52 @@ export interface CadImportResult {
   readonly warnings: readonly ImportWarning[];
   readonly sourceRef: string; // Hash or content identifier of original immutable file
   readonly scaleFactorToMetres: number; // Factor applied from drawing units to metres
+}
+
+/**
+ * How a raster was captured. A single oblique drone photo contains perspective
+ * distortion, so a uniform two-point scale is only an approximation. Plans and
+ * orthomosaics are treated as orthographic.
+ */
+export type RasterSourceType = 'plan' | 'orthomosaic' | 'oblique-photo';
+
+/** World-space placement of an embedded raster image (all dimensions in metres). */
+export interface RasterPlacement {
+  readonly center: Vec2;
+  readonly widthMetres: number;
+  readonly heightMetres: number;
+  /** Rotation in radians, counter-clockwise in world space. */
+  readonly rotation: number;
+}
+
+export interface RasterCalibration {
+  readonly method: 'two-point';
+  readonly p1: Vec2;
+  readonly p2: Vec2;
+  readonly measuredDistanceMetres: number;
+  readonly knownDistanceMetres: number;
+  readonly appliedScaleFactor: number;
+  readonly calibratedAt: string; // ISO 8601
+}
+
+/**
+ * An imported plan scan or drone orthomosaic embedded in the project file.
+ * The image is stored as a data URL so a saved project remains portable without
+ * a separate asset server.
+ */
+export interface RasterSource {
+  readonly id: SourceDrawingId;
+  readonly filename: string;
+  readonly fileHash: string; // SHA-256 of the original file
+  readonly mimeType: string;
+  readonly dataUrl: string;
+  readonly pixelWidth: number;
+  readonly pixelHeight: number;
+  readonly placement: RasterPlacement;
+  readonly opacity: number;
+  readonly visible?: boolean;
+  readonly sourceType: RasterSourceType;
+  readonly warnings: readonly ImportWarning[];
+  readonly calibration?: RasterCalibration;
+  readonly importedAt: string; // ISO 8601
 }

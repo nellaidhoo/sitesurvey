@@ -14,3 +14,104 @@ body {
   overflow: hidden;
   user-select: none;
 }
+
+/* Thin, always-visible scrollbar for the right-hand property dock. */
+.cad-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #475569 transparent;
+}
+
+.cad-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.cad-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cad-scrollbar::-webkit-scrollbar-thumb {
+  background-color: #475569;
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  background-clip: padding-box;
+}
+
+.cad-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: #64748b;
+}
+
+/* Print only the survey sheet, never the app chrome, toolbars, or buttons. */
+@media print {
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body {
+    background: #ffffff !important;
+  }
+
+  .app-shell.print-sheet-open {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  /* Hide the header, viewport, toolbars, side panels, and every other modal. */
+  .app-shell.print-sheet-open > *:not(.print-modal-root) {
+    display: none !important;
+  }
+
+  .print-sheet-open .print-modal-root {
+    display: block !important;
+    position: static !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+  }
+
+  .print-sheet-open .print-modal-container {
+    display: block !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .print-sheet-open .print-scroll-area {
+    display: block !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  #printable-survey-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  #printable-survey-sheet * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  #printable-survey-sheet img {
+    max-height: 60vh !important;
+  }
+
+  #printable-survey-sheet > * {
+    break-inside: avoid;
+  }
+}

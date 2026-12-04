@@ -6,3 +6,4 @@ export * from './cad.js';
 export * from './entities.js';
 export * from './components.js';
 export * from './catalog.js';
+export * from './materials.js';

@@ -1,7 +1,8 @@
 import { type ProjectId, type SiteId, type BuildingId, type FloorId, type WallId, type RoomId, type OpeningId, type SourceDrawingId } from './ids.js';
 import { type LengthUnit, type Metre } from './units.js';
 import { type Vec2, type Segment, type Polygon, type BoundingBox2D } from './primitives.js';
-import { type LayerInfo, type SourceEntity, type ImportWarning } from './cad.js';
+import { type LayerInfo, type SourceEntity, type ImportWarning, type RasterSource } from './cad.js';
+import { type ComponentInstance, type ComponentDefinition } from './components.js';
 
 export interface SourceDrawing {
   readonly id: SourceDrawingId;
@@ -43,14 +44,14 @@ export interface Room {
   readonly ceilingHeight?: Metre;
 }
 
-import { type ComponentInstance } from './components.js';
-
 export interface Floor {
   readonly id: FloorId;
   readonly name: string;
   readonly elevation: Metre; // base elevation Z in metres
   readonly height: Metre;    // floor-to-ceiling height in metres
   readonly sourceDrawings: readonly SourceDrawing[];
+  /** Embedded plan scans / orthomosaics drawn beneath vector geometry. */
+  readonly rasters?: readonly RasterSource[];
   readonly walls: readonly Wall[];
   readonly openings: readonly Opening[];
   readonly rooms: readonly Room[];
@@ -69,12 +70,28 @@ export interface Site {
   readonly buildings: readonly Building[];
 }
 
+export interface SurveyorDetails {
+  /** Name shown in the printed title block. */
+  readonly name?: string;
+  readonly company?: string;
+  readonly registration?: string;
+  readonly contact?: string;
+}
+
+export interface SurveySheetDetails {
+  readonly title?: string;
+  readonly notes?: string;
+  readonly surveyor?: SurveyorDetails;
+}
+
 export interface ProjectMetadata {
   readonly name: string;
   readonly description?: string;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly defaultUnit: LengthUnit;
+  /** Editable print-sheet fields, saved with the project. */
+  readonly sheet?: SurveySheetDetails;
 }
 
 export interface Project {
@@ -82,4 +99,5 @@ export interface Project {
   readonly id: ProjectId;
   readonly metadata: ProjectMetadata;
   readonly sites: readonly Site[];
+  readonly customComponentDefinitions?: readonly ComponentDefinition[];
 }

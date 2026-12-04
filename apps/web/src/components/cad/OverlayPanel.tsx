@@ -5,9 +5,13 @@ import { SlidersHorizontal, Check } from 'lucide-react';
 
 export interface OverlayOptions {
   showSourceDrawing: boolean;
+  showRasterImage?: boolean;
   showInterpretedGeometry: boolean;
   showMeasurements: boolean;
   showGrid: boolean;
+  showWalls?: boolean;
+  showCctvOcclusion?: boolean;
+  showSignalAbsorption?: boolean;
 }
 
 interface OverlayPanelProps {
@@ -31,6 +35,16 @@ export const OverlayPanel: React.FC<OverlayPanelProps> = ({ overlays, onChange }
             checked={overlays.showSourceDrawing}
             onChange={(e) => onChange('showSourceDrawing', e.target.checked)}
             className="rounded bg-slate-800 border-slate-700 text-blue-600 focus:ring-0"
+          />
+        </label>
+
+        <label className="flex items-center justify-between cursor-pointer hover:bg-slate-800/50 p-1 rounded">
+          <span className="text-cyan-300">Plan Image</span>
+          <input
+            type="checkbox"
+            checked={overlays.showRasterImage ?? true}
+            onChange={(e) => onChange('showRasterImage', e.target.checked)}
+            className="rounded bg-slate-800 border-slate-700 text-cyan-600 focus:ring-0"
           />
         </label>
 
@@ -61,6 +75,38 @@ export const OverlayPanel: React.FC<OverlayPanelProps> = ({ overlays, onChange }
             checked={overlays.showGrid}
             onChange={(e) => onChange('showGrid', e.target.checked)}
             className="rounded bg-slate-800 border-slate-700 text-blue-600 focus:ring-0"
+          />
+        </label>
+
+        <div className="h-px bg-slate-800 my-0.5" />
+
+        <label className="flex items-center justify-between cursor-pointer hover:bg-slate-800/50 p-1 rounded">
+          <span className="text-emerald-400 font-medium">Physical Walls</span>
+          <input
+            type="checkbox"
+            checked={overlays.showWalls ?? true}
+            onChange={(e) => onChange('showWalls', e.target.checked)}
+            className="rounded bg-slate-800 border-slate-700 text-emerald-600 focus:ring-0"
+          />
+        </label>
+
+        <label className="flex items-center justify-between cursor-pointer hover:bg-slate-800/50 p-1 rounded">
+          <span className="text-amber-400">CCTV Occlusion</span>
+          <input
+            type="checkbox"
+            checked={overlays.showCctvOcclusion ?? true}
+            onChange={(e) => onChange('showCctvOcclusion', e.target.checked)}
+            className="rounded bg-slate-800 border-slate-700 text-amber-600 focus:ring-0"
+          />
+        </label>
+
+        <label className="flex items-center justify-between cursor-pointer hover:bg-slate-800/50 p-1 rounded">
+          <span className="text-cyan-400">RF Signal Absorption</span>
+          <input
+            type="checkbox"
+            checked={overlays.showSignalAbsorption ?? true}
+            onChange={(e) => onChange('showSignalAbsorption', e.target.checked)}
+            className="rounded bg-slate-800 border-slate-700 text-cyan-600 focus:ring-0"
           />
         </label>
       </div>

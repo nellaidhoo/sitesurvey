@@ -6,9 +6,13 @@ import {
   Save,
   FilePlus,
   Upload,
+  ImagePlus,
   Ruler,
   Layers,
   HelpCircle,
+  Printer,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import { type LengthUnit, UNIT_LABELS } from '@siteplan/domain';
 
@@ -19,7 +23,13 @@ interface ProjectHeaderProps {
   onNewProject: () => void;
   onOpenProject: (file: File) => void;
   onSaveProject: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
   onOpenImportModal: () => void;
+  onOpenRasterImportModal: () => void;
+  onOpenPrintModal?: () => void;
   hasDrawings: boolean;
 }
 
@@ -30,7 +40,13 @@ export const ProjectHeader: React.FC<ProjectHeaderProps> = ({
   onNewProject,
   onOpenProject,
   onSaveProject,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
   onOpenImportModal,
+  onOpenRasterImportModal,
+  onOpenPrintModal,
   hasDrawings,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -103,11 +119,51 @@ export const ProjectHeader: React.FC<ProjectHeaderProps> = ({
         <div className="h-4 w-px bg-slate-800" />
 
         <button
+          onClick={onUndo}
+          disabled={!canUndo}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded hover:bg-slate-800 text-slate-300 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-slate-300"
+          title="Undo (Ctrl+Z)"
+        >
+          <Undo2 className="w-4 h-4" />
+          <span>Undo</span>
+        </button>
+
+        <button
+          onClick={onRedo}
+          disabled={!canRedo}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded hover:bg-slate-800 text-slate-300 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-slate-300"
+          title="Redo (Ctrl+Shift+Z or Ctrl+Y)"
+        >
+          <Redo2 className="w-4 h-4" />
+          <span>Redo</span>
+        </button>
+
+        <button
+          onClick={onOpenPrintModal}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded hover:bg-slate-800 text-slate-300 hover:text-white transition"
+          title="Print Survey Plan & Legend (Ctrl+P)"
+        >
+          <Printer className="w-4 h-4" />
+          <span>Print</span>
+        </button>
+
+        <div className="h-4 w-px bg-slate-800" />
+
+        <button
           onClick={onOpenImportModal}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium shadow-sm transition"
         >
           <Upload className="w-4 h-4" />
           <span>Import DXF</span>
+        </button>
+
+        <button
+          onClick={onOpenRasterImportModal}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-cyan-700 hover:bg-cyan-600 text-white font-medium shadow-sm transition"
+          title="Import a plan scan or drone orthomosaic (PNG/JPEG/WebP)"
+        >
+          <ImagePlus className="w-4 h-4" />
+          <span>Import Image</span>
         </button>
 
         <div className="h-4 w-px bg-slate-800" />

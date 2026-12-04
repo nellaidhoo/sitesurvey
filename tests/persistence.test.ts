@@ -152,4 +152,39 @@ describe('Project Persistence and Integrity', () => {
     const currentDiskDxf = fs.readFileSync(filePath, 'utf-8');
     expect(currentDiskDxf).toBe(originalDxf);
   });
+
+  it('round-trips print sheet surveyor details', () => {
+    const project: Project = {
+      schemaVersion: 1,
+      id: asId(createId('prj')),
+      metadata: {
+        name: 'Survey Sheet Details Project',
+        createdAt: '2026-12-03T00:00:00.000Z',
+        updatedAt: '2026-12-03T00:00:00.000Z',
+        defaultUnit: 'm',
+        sheet: {
+          title: 'Ground floor wireless survey',
+          notes: 'Verified against site measurements',
+          surveyor: {
+            name: 'Jane Doe',
+            company: 'Acme Surveying',
+            registration: 'SURV-1234',
+            contact: 'jane@example.com',
+          },
+        },
+      },
+      sites: [],
+    };
+
+    const reopened = deserializeProject(serializeProject(project));
+
+    expect(reopened.metadata.sheet?.title).toBe('Ground floor wireless survey');
+    expect(reopened.metadata.sheet?.notes).toBe('Verified against site measurements');
+    expect(reopened.metadata.sheet?.surveyor).toEqual({
+      name: 'Jane Doe',
+      company: 'Acme Surveying',
+      registration: 'SURV-1234',
+      contact: 'jane@example.com',
+    });
+  });
 });
